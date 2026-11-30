@@ -149,40 +149,137 @@ export function highlightDialogueSegments(
 }
 
 /**
- * Wraps a chunk of words into at most 2 lines of <= maxCharsPerLine characters.
- * Splits long dialogue into sequential subtitle cues so every cue stays <= 2 lines.
+ * Balances words for a single cue into 1 or 2 visually even lines (<= maxCharsPerLine each).
+ */
+function balanceCueIntoTwoLines(words: string[], maxCharsPerLine: number): string[] {
+  const joined = words.join(' ');
+  if (joined.length <= maxCharsPerLine || words.length <= 1) {
+    return [joined];
+  }
+
+  // Prefer breaking after an internal punctuation mark if both halves fit cleanly
+  for (let i = 1; i < words.length; i++) {
+    const w = words[i - 1];
+    if (/[,;:.!?]$/.test(w)) {
+      const left = words.slice(0, i).join(' ');
+      const right = words.slice(i).join(' ');
+      if (left.length <= maxCharsPerLine && right.length <= maxCharsPerLine) {
+        return [left, right];
+      }
+    }
+  }
+
+  // Otherwise choose the split that minimizes width imbalance while respecting maxCharsPerLine
+  let bestIdx = Math.ceil(words.length / 2);
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (let i = 1; i < words.length; i++) {
+    const left = words.slice(0, i).join(' ');
+    const right = words.slice(i).join(' ');
+    if (left.length <= maxCharsPerLine && right.length <= maxCharsPerLine) {
+      const diff = Math.abs(left.length - right.length);
+      if (diff < bestScore) {
+        bestScore = diff;
+        bestIdx = i;
+      }
+    }
+  }
+
+  const line1 = words.slice(0, bestIdx).join(' ');
+  const line2 = words.slice(bestIdx).join(' ');
+  if (line1.length <= maxCharsPerLine && line2.length <= maxCharsPerLine) {
+    return [line1, line2];
+  }
+  return [joined];
+}
+
+/**
+ * Splits dialogue into natural, visually balanced sequential cues (<= 2 lines per cue, no 1-word orphans).
  */
 export function splitTextIntoTwoLineCues(
   text: string,
   maxCharsPerLine = 38
 ): string[][] {
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
+  const trimmed = text.trim();
+  if (!trimmed) return [];
 
-  const cues: string[][] = [];
-  let currentLines: string[] = [''];
-
-  for (const word of words) {
-    const lineIdx = currentLines.length - 1;
-    const candidate = currentLines[lineIdx]
-      ? `${currentLines[lineIdx]} ${word}`
-      : word;
-
-    if (candidate.length <= maxCharsPerLine) {
-      currentLines[lineIdx] = candidate;
-    } else if (currentLines.length < 2) {
-      currentLines.push(word);
-    } else {
-      cues.push(currentLines);
-      currentLines = [word];
+  // If the entire utterance fits cleanly in <= 2 balanced lines, keep it as one cohesive cue
+  const allWords = trimmed.split(/\s+/).filter(Boolean);
+  const fullLen = allWords.join(' ').length;
+  if (fullLen <= maxCharsPerLine * 1.45) {
+    const balanced = balanceCueIntoTwoLines(allWords, maxCharsPerLine);
+    if (balanced.every((l) => l.length <= maxCharsPerLine)) {
+      return [balanced];
     }
   }
 
-  if (currentLines.some((l) => l.length > 0)) {
-    cues.push(currentLines);
+  // Split at sentence-ending punctuation first so sentences transition cleanly
+  const sentences = trimmed
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const chunks: string[] = [];
+  for (const sentence of sentences) {
+    const words = sentence.split(/\s+/).filter(Boolean);
+    const sLen = words.join(' ').length;
+    if (sLen <= maxCharsPerLine * 1.9 && balanceCueIntoTwoLines(words, maxCharsPerLine).every((l) => l.length <= maxCharsPerLine)) {
+      chunks.push(words.join(' '));
+      continue;
+    }
+
+    // Divide longer sentences evenly into sequential multi-word cues (avoiding orphan tails)
+    const maxCueChars = maxCharsPerLine * 1.75;
+    const cueCount = Math.max(2, Math.ceil(sLen / maxCueChars));
+    const targetPerCue = Math.ceil(sLen / cueCount);
+    let cursorWords: string[] = [];
+
+    for (let idx = 0; idx < words.length; idx++) {
+      cursorWords.push(words[idx]);
+      const currentLen = cursorWords.join(' ').length;
+      const remainingWords = words.length - 1 - idx;
+      if (
+        remainingWords >= 2 &&
+        (currentLen >= targetPerCue || (/[,;:]$/.test(words[idx]) && currentLen >= targetPerCue * 0.72))
+      ) {
+        chunks.push(cursorWords.join(' '));
+        cursorWords = [];
+      }
+    }
+    if (cursorWords.length > 0) {
+      if (cursorWords.length === 1 && chunks.length > 0) {
+        chunks[chunks.length - 1] = `${chunks[chunks.length - 1]} ${cursorWords[0]}`;
+      } else {
+        chunks.push(cursorWords.join(' '));
+      }
+    }
   }
 
-  return cues;
+  const finalCues: string[][] = [];
+  for (const chunk of chunks) {
+    const words = chunk.split(/\s+/).filter(Boolean);
+    const lines = balanceCueIntoTwoLines(words, maxCharsPerLine);
+    if (lines.length <= 2 && lines.every((l) => l.length <= maxCharsPerLine)) {
+      finalCues.push(lines);
+    } else {
+      // Safe fallback greedy wrap into <=2-line chunks
+      let cur: string[] = [''];
+      for (const w of words) {
+        const li = cur.length - 1;
+        const cand = cur[li] ? `${cur[li]} ${w}` : w;
+        if (cand.length <= maxCharsPerLine) {
+          cur[li] = cand;
+        } else if (cur.length < 2) {
+          cur.push(w);
+        } else {
+          finalCues.push(cur);
+          cur = [w];
+        }
+      }
+      if (cur.some((l) => l.length > 0)) finalCues.push(cur);
+    }
+  }
+
+  return finalCues;
 }
 
 /**

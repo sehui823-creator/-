@@ -293,16 +293,16 @@ async function startServer() {
     const safe = path.basename(req.params.filename);
     const full = path.join(EXPORT_DIR, safe);
     if (!fs.existsSync(full)) {
-      res.status(404).json({ error: '내보낸 영상 파일을 찾을 수 없습니다.' });
+      res.status(404).json({ error: '내보낸 영상 파일을 찾을 수 없습니다. 영상을 다시 생성해 주세요.' });
       return;
     }
-    if (req.query.download === '1') {
-      res.setHeader(
-        'Content-Disposition',
-        'attachment; filename="festival_stand_30s.mp4"'
-      );
-    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Content-Type', 'video/mp4');
+    if (req.query.download === '1') {
+      res.download(full, 'festival_stand_30s.mp4');
+      return;
+    }
     res.sendFile(full);
   });
 
@@ -757,7 +757,7 @@ IMPORTANT: Do NOT render any text, letters, captions, logos, or speech bubbles i
       const creditText = `Made with Google AI Studio · Script by [${author}]`;
       const assPath = path.join(jobDir, 'subtitles.ass');
 
-      // Credit sits cleanly ABOVE bottom 2-line Dialogue subtitles (MarginV=142 vs MarginV=38)
+      // Credit sits cleanly ABOVE bottom 2-line Dialogue subtitles (MarginV=146 vs MarginV=42)
       const assHeader = `[Script Info]
 ScriptType: v4.00+
 PlayResX: 1280
@@ -767,24 +767,29 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Dialogue,Noto Sans,40,&H00FFFFFF,&H000000FF,&H00181818,&H80000000,-1,0,0,0,100,100,0,0,1,3.2,1.2,2,64,64,38,1
-Style: Credit,Noto Sans,25,&H00FFF6EB,&H000000FF,&H00181818,&H80000000,-1,0,0,0,100,100,0,0,1,2.4,1.0,2,48,48,142,1
+Style: Dialogue,Noto Sans,40,&H00FFFFFF,&H000000FF,&H0014161A,&HA0000000,-1,0,0,0,100,100,0.4,0,1,3.0,1.6,2,72,72,42,1
+Style: Credit,Noto Sans,24,&H00FFF6EB,&H000000FF,&H0014161A,&HA0000000,-1,0,0,0,100,100,0.2,0,1,2.4,1.2,2,48,48,146,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 `;
 
+      let prevAssEnd = 0;
       const cueLines = allCues.map((cue) => {
-        const clampedEnd = Math.min(29.85, cue.endSec);
-        const clampedStart = Math.min(clampedEnd - 0.1, cue.startSec);
+        const clampedStart = Math.max(prevAssEnd, Math.min(29.7, cue.startSec));
+        const clampedEnd = Math.min(29.85, Math.max(clampedStart + 0.15, cue.endSec));
+        prevAssEnd = Number(clampedEnd.toFixed(2));
+        const cueDurationMs = Math.round((clampedEnd - clampedStart) * 1000);
+        const fadeInMs = Math.min(140, Math.floor(cueDurationMs * 0.25));
+        const fadeOutMs = Math.min(110, Math.floor(cueDurationMs * 0.2));
         const textWithLineBreak = cue.lines
           .slice(0, 2)
           .map(escapeAssText)
           .join('\\N');
-        return `Dialogue: 0,${formatAssTime(clampedStart)},${formatAssTime(clampedEnd)},Dialogue,,0,0,0,,${textWithLineBreak}`;
+        return `Dialogue: 0,${formatAssTime(clampedStart)},${formatAssTime(clampedEnd)},Dialogue,,0,0,0,,{\\fad(${fadeInMs},${fadeOutMs})}${textWithLineBreak}`;
       });
 
-      const creditLine = `Dialogue: 1,${formatAssTime(29.0)},${formatAssTime(30.0)},Credit,,0,0,0,,${escapeAssText(creditText)}`;
+      const creditLine = `Dialogue: 1,${formatAssTime(29.0)},${formatAssTime(30.0)},Credit,,0,0,0,,{\\fad(240,180)}${escapeAssText(creditText)}`;
       fs.writeFileSync(assPath, assHeader + [...cueLines, creditLine].join('\n') + '\n', 'utf8');
       emitStage('subtitles', 'done', `${allCues.length}개 자막 큐 및 크레딧 구성 완료`);
 
@@ -922,7 +927,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           ...scaleFilters,
           ...xfadeFilters,
           `[vfaded]ass='${escapedAssPath}'[vout]`,
-          `${aRefs}concat=n=4:v=0:a=1[aout]`,
+          `${aRefs}concat=n=4:v=0:a=1,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[aout]`,
         ].join(';');
 
         await execFileAsync('ffmpeg', [
@@ -937,14 +942,28 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           '[aout]',
           '-c:v',
           'libx264',
+          '-profile:v',
+          'main',
+          '-level:v',
+          '4.0',
           '-preset',
           'fast',
           '-crf',
           '20',
           '-pix_fmt',
           'yuv420p',
+          '-colorspace',
+          'bt709',
+          '-color_primaries',
+          'bt709',
+          '-color_trc',
+          'bt709',
           '-c:a',
           'aac',
+          '-ar',
+          '48000',
+          '-ac',
+          '2',
           '-b:a',
           '192k',
           '-movflags',
@@ -962,7 +981,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           .map((_, i) => `[${clipVideoPaths.length + i}:a]`)
           .join('');
 
-        const filterComplex = `${vRefs}concat=n=4:v=1:a=0,ass='${escapedAssPath}'[vout];${aRefs}concat=n=4:v=0:a=1[aout]`;
+        const filterComplex = `${vRefs}concat=n=4:v=1:a=0,ass='${escapedAssPath}'[vout];${aRefs}concat=n=4:v=0:a=1,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[aout]`;
 
         await execFileAsync('ffmpeg', [
           '-y',
@@ -976,14 +995,28 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           '[aout]',
           '-c:v',
           'libx264',
+          '-profile:v',
+          'main',
+          '-level:v',
+          '4.0',
           '-preset',
           'fast',
           '-crf',
           '20',
           '-pix_fmt',
           'yuv420p',
+          '-colorspace',
+          'bt709',
+          '-color_primaries',
+          'bt709',
+          '-color_trc',
+          'bt709',
           '-c:a',
           'aac',
+          '-ar',
+          '48000',
+          '-ac',
+          '2',
           '-b:a',
           '192k',
           '-movflags',

@@ -54,6 +54,48 @@ export function VideoStudioPanel({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [modePreference, setModePreference] = useState<'slideshow' | 'ai-video'>('slideshow');
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  const handleDownloadMp4 = async () => {
+    if (!exportResult || isDownloading) return;
+    setDownloadError(null);
+    setIsDownloading(true);
+    try {
+      const response = await fetch(exportResult.downloadUrl, { cache: 'no-store' });
+      if (!response.ok) {
+        const errBody = await response.json().catch(() => ({} as { error?: string }));
+        throw new Error(
+          errBody.error || '저장된 영상 파일이 만료되었습니다. 영상을 다시 생성한 뒤 다운로드해 주세요.'
+        );
+      }
+      const buffer = await response.arrayBuffer();
+      if (buffer.byteLength < 10000) {
+        throw new Error('다운로드한 MP4 파일이 비어 있거나 손상되었습니다. 다시 생성해 주세요.');
+      }
+      const header = new Uint8Array(buffer.slice(4, 8));
+      const boxType = String.fromCharCode(...header);
+      if (boxType !== 'ftyp') {
+        throw new Error('올바른 MP4 영상 데이터가 수신되지 않았습니다. 영상을 다시 생성해 주세요.');
+      }
+
+      const blob = new Blob([buffer], { type: 'video/mp4' });
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = 'festival_stand_30s.mp4';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+    } catch (err) {
+      setDownloadError(
+        err instanceof Error ? err.message : 'MP4 다운로드 중 오류가 발생했습니다.'
+      );
+    } finally {
+      setIsDownloading(false);
+    }
+  };
 
   const activeCue = exportResult?.cues.find(
     (c) => currentTime >= c.startSec && currentTime <= c.endSec
@@ -268,15 +310,30 @@ export function VideoStudioPanel({
               </div>
             </div>
 
-            <a
-              href={exportResult.downloadUrl}
-              download="festival_stand_30s.mp4"
-              className="inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] rounded-xl bg-[#2D6A4F] hover:bg-[#23543E] text-white text-sm sm:text-base font-bold whitespace-nowrap shadow-sm transition-colors"
+            <button
+              type="button"
+              disabled={isDownloading}
+              onClick={handleDownloadMp4}
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] rounded-xl bg-[#2D6A4F] hover:bg-[#23543E] disabled:opacity-60 text-white text-sm sm:text-base font-bold whitespace-nowrap shadow-sm cursor-pointer transition-colors"
             >
-              <Download className="w-4 h-4" />
-              <span>MP4 영상 다운로드</span>
-            </a>
+              {isDownloading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Download className="w-4 h-4" />
+              )}
+              <span>{isDownloading ? 'MP4 저장 준비 중...' : 'MP4 영상 다운로드'}</span>
+            </button>
           </div>
+
+          {downloadError && (
+            <div
+              role="alert"
+              className="p-3.5 rounded-xl bg-[#FEF2F2] border border-[#FCA5A5] text-[#991B1B] flex items-center gap-2.5 text-sm"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{downloadError}</span>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Video Player */}
@@ -287,17 +344,21 @@ export function VideoStudioPanel({
                   src={exportResult.videoUrl}
                   controls
                   playsInline
+                  preload="auto"
                   onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
                   className="w-full h-full object-contain"
                 />
               </div>
 
-              <div className="p-3.5 rounded-xl bg-[#FBF9F5] border border-[#E6DFD5] flex items-center justify-between gap-3 text-sm">
-                <div>
+              <div className="p-3.5 rounded-xl bg-[#FBF9F5] border border-[#E6DFD5] flex items-center justify-between gap-3 text-sm transition-all duration-200">
+                <div className="min-w-0">
                   <span className="text-xs font-semibold text-[#5B635E] block">
                     현재 재생 자막 ({currentTime.toFixed(1)}s)
                   </span>
-                  <span className="font-bold text-[#1F2421]">
+                  <span
+                    key={activeCue?.id || (currentTime >= 29 ? 'credit' : 'idle')}
+                    className="font-bold text-[#1F2421] block transition-opacity duration-200"
+                  >
                     {activeCue
                       ? activeCue.fullText
                       : currentTime >= 29
