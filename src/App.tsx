@@ -23,6 +23,7 @@ const INITIAL_STAGE_PROGRESS: StageProgressMap = {
   export: 'idle',
 };
 import { validateProject } from './utils/validation';
+import { generateVideoInBrowser } from './utils/browserVideoComposer';
 import { TopBar, StudioTab } from './components/TopBar';
 import { ValidationBanner } from './components/ValidationBanner';
 import { ExpressionsAndSettingsPanel } from './components/ExpressionsAndSettingsPanel';
@@ -160,12 +161,73 @@ export default function App() {
     setStageProgress({ ...INITIAL_STAGE_PROGRESS });
     setIsGeneratingVideo(true);
 
+    const applyStage = (stage: PipelineStage, status: StageStatus, detail?: string) => {
+      setStageProgress((prev) => ({ ...prev, [stage]: status }));
+      if (status === 'error') {
+        setFailedStage(stage);
+        setStageDetail(null);
+      } else if (detail) {
+        setStageDetail(detail);
+      }
+    };
+
+    const setVerifiedExport = (next: ExportVideoResponse) => {
+      setExportResult((prev) => {
+        if (prev?.videoUrl.startsWith('blob:')) {
+          URL.revokeObjectURL(prev.videoUrl);
+        }
+        return next;
+      });
+    };
+
+    const runBrowserFallback = async () => {
+      const result = await generateVideoInBrowser(project, {
+        onStage: applyStage,
+      });
+      setVerifiedExport(result);
+      setStageDetail('모든 단계가 완료되었습니다. 재생과 다운로드를 이용해 보세요.');
+    };
+
     try {
+      // Detect Vercel / static hosting where server-side ffmpeg is unavailable
+      let useServerPipeline = true;
+      try {
+        const healthRes = await fetch('/api/health', { cache: 'no-store' });
+        const healthCt = healthRes.headers.get('content-type') || '';
+        if (healthRes.ok && healthCt.includes('application/json')) {
+          const health = (await healthRes.json()) as { ffmpegAvailable?: boolean };
+          if (health.ffmpegAvailable === false) {
+            useServerPipeline = false;
+          }
+        } else {
+          useServerPipeline = false;
+        }
+      } catch {
+        useServerPipeline = false;
+      }
+
+      if (!useServerPipeline) {
+        await runBrowserFallback();
+        return;
+      }
+
       const response = await fetch('/api/generate-video?stream=1', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ project, modePreference }),
       });
+
+      const contentType = response.headers.get('content-type') || '';
+      const isApiMissing =
+        response.status === 404 ||
+        response.status === 405 ||
+        response.status === 501 ||
+        (!contentType.includes('application/x-ndjson') && !contentType.includes('application/json'));
+
+      if (isApiMissing) {
+        await runBrowserFallback();
+        return;
+      }
 
       if (!response.ok) {
         const errData = (await response.json().catch(() => ({}))) as {
@@ -181,7 +243,7 @@ export default function App() {
 
       if (!response.body) {
         const data = (await response.json()) as ExportVideoResponse;
-        setExportResult(data);
+        setVerifiedExport(data);
         setStageProgress({
           images: 'done',
           speech: 'done',
@@ -212,7 +274,7 @@ export default function App() {
           }
         } else if (event.type === 'complete') {
           completedPayload = event.data;
-          setExportResult(event.data);
+          setVerifiedExport(event.data);
           setStageDetail('모든 단계가 완료되었습니다. 재생과 다운로드를 이용해 보세요.');
         } else if (event.type === 'error') {
           setFailedStage(event.failedStage);
@@ -241,6 +303,10 @@ export default function App() {
         throw new Error('영상 생성 스트림이 완료 신호 없이 종료되었습니다.');
       }
     } catch (err) {
+      const maybeStage = (err as { failedStage?: PipelineStage })?.failedStage;
+      if (maybeStage) {
+        setFailedStage(maybeStage);
+      }
       setGenerationError(
         err instanceof Error ? err.message : '영상 생성 요청 중 오류가 발생했습니다.'
       );

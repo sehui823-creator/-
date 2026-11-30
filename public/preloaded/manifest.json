@@ -1,0 +1,123 @@
+{
+  "actualDurationSec": 30,
+  "beatAudioDurations": [
+    7,
+    8,
+    8,
+    7
+  ],
+  "cues": [
+    {
+      "id": "cue-0-0-0",
+      "beatIndex": 0,
+      "speaker": "A",
+      "startSec": 0.28,
+      "endSec": 1.85,
+      "lines": [
+        "I'm a bit on edge today."
+      ],
+      "fullText": "I'm a bit on edge today."
+    },
+    {
+      "id": "cue-0-0-1",
+      "beatIndex": 0,
+      "speaker": "A",
+      "startSec": 1.85,
+      "endSec": 5.78,
+      "lines": [
+        "What if nobody visits our campus",
+        "soup stand at the festival?"
+      ],
+      "fullText": "What if nobody visits our campus soup stand at the festival?"
+    },
+    {
+      "id": "cue-1-0-0",
+      "beatIndex": 1,
+      "speaker": "B",
+      "startSec": 7.28,
+      "endSec": 8.67,
+      "lines": [
+        "It looks like rain."
+      ],
+      "fullText": "It looks like rain."
+    },
+    {
+      "id": "cue-1-1-0",
+      "beatIndex": 1,
+      "speaker": "A",
+      "startSec": 8.99,
+      "endSec": 10.16,
+      "lines": [
+        "Everyone's leaving!"
+      ],
+      "fullText": "Everyone's leaving!"
+    },
+    {
+      "id": "cue-1-1-1",
+      "beatIndex": 1,
+      "speaker": "A",
+      "startSec": 10.16,
+      "endSec": 13.68,
+      "lines": [
+        "I was going to sell everything,",
+        "but look at those clouds."
+      ],
+      "fullText": "I was going to sell everything, but look at those clouds."
+    },
+    {
+      "id": "cue-2-0-0",
+      "beatIndex": 2,
+      "speaker": "A",
+      "startSec": 15.28,
+      "endSec": 18.92,
+      "lines": [
+        "On second thoughts,",
+        "let's take the soup inside."
+      ],
+      "fullText": "On second thoughts, let's take the soup inside."
+    },
+    {
+      "id": "cue-2-1-0",
+      "beatIndex": 2,
+      "speaker": "B",
+      "startSec": 19.24,
+      "endSec": 21.15,
+      "lines": [
+        "Here, let me help. Grab that tray!"
+      ],
+      "fullText": "Here, let me help. Grab that tray!"
+    },
+    {
+      "id": "cue-3-0-0",
+      "beatIndex": 3,
+      "speaker": "B",
+      "startSec": 23.28,
+      "endSec": 26.62,
+      "lines": [
+        "We sold every bowl!",
+        "You've worked so hard today."
+      ],
+      "fullText": "We sold every bowl! You've worked so hard today."
+    },
+    {
+      "id": "cue-3-1-0",
+      "beatIndex": 3,
+      "speaker": "A",
+      "startSec": 26.94,
+      "endSec": 28.58,
+      "lines": [
+        "That made my whole day."
+      ],
+      "fullText": "That made my whole day."
+    }
+  ],
+  "ttsFiles": {
+    "A:I'm a bit on edge today. What if nobody visits our campus soup stand at the festival?": "/preloaded/tts/51fee7f09ae6bbfd8316e88f.wav",
+    "B:It looks like rain.": "/preloaded/tts/18d8cf100266cd6e707ba869.wav",
+    "A:Everyone's leaving! I was going to sell everything, but look at those clouds.": "/preloaded/tts/62b4bc267e8a4da04d4fcb5f.wav",
+    "A:On second thoughts, let's take the soup inside.": "/preloaded/tts/499a5a2cdca17d58e2badafc.wav",
+    "B:Here, let me help. Grab that tray!": "/preloaded/tts/0f5f57524e8876d6ce1d6d3b.wav",
+    "B:We sold every bowl! You've worked so hard today.": "/preloaded/tts/140debc79c6260dff251a885.wav",
+    "A:That made my whole day.": "/preloaded/tts/b113c932ea6de1f8662727a2.wav"
+  }
+}

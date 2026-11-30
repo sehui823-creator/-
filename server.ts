@@ -128,8 +128,15 @@ function escapeAssText(text: string): string {
 }
 
 function resolveBeatImagePath(beat: StoryboardBeat, targetPath: string): string {
-  if (beat.customImageBase64 && beat.customImageBase64.startsWith('data:image/')) {
-    const match = beat.customImageBase64.match(/^data:image\/(\w+);base64,(.+)$/);
+  const inlineUri =
+    beat.customImageBase64?.startsWith('data:image/')
+      ? beat.customImageBase64
+      : beat.imageUrl?.startsWith('data:image/')
+        ? beat.imageUrl
+        : null;
+
+  if (inlineUri) {
+    const match = inlineUri.match(/^data:image\/(\w+);base64,(.+)$/);
     if (match) {
       const ext = match[1] === 'jpeg' ? 'jpg' : match[1];
       const out = `${targetPath}.${ext}`;
@@ -276,7 +283,39 @@ async function startServer() {
     const hasApiKey = Boolean(
       process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'
     );
-    res.json({ ok: true, hasApiKey, ffmpegAvailable });
+    res.json({ ok: true, hasApiKey, ffmpegAvailable, runtime: 'express' });
+  });
+
+  app.post('/api/tts', async (req, res) => {
+    try {
+      const { text, speaker, brisk } = req.body as {
+        text?: string;
+        speaker?: 'A' | 'B';
+        brisk?: boolean;
+      };
+      const cleanText = String(text || '').trim();
+      if (!cleanText) {
+        res.status(400).json({ error: '음성으로 변환할 영어 대사가 비어 있습니다.' });
+        return;
+      }
+      const aiBeta = getAiClient('v1beta');
+      const tmpWav = path.join(WORK_DIR, `api_tts_${crypto.randomUUID().slice(0, 8)}.wav`);
+      try {
+        await generateLineTtsWav(
+          aiBeta,
+          { id: 'tts', speaker: speaker === 'B' ? 'B' : 'A', text: cleanText, ko: '' },
+          tmpWav,
+          Boolean(brisk)
+        );
+        const wavBuf = fs.readFileSync(tmpWav);
+        res.json({ audioBase64: wavBuf.toString('base64'), mimeType: 'audio/wav' });
+      } finally {
+        fs.rmSync(tmpWav, { force: true });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '영어 음성 생성 실패';
+      res.status(msg.includes('한도') ? 429 : 500).json({ error: msg });
+    }
   });
 
   app.get('/api/generated-images/:filename', (req, res) => {
